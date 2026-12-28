@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ocean" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop stop-color="#AB93FF"/><stop offset=".34" stop-color="#8662F2"/>
+      <stop offset=".69" stop-color="#6649CD"/><stop offset="1" stop-color="#4727A2"/>
+    </linearGradient>
+    <linearGradient id="depth" x1=".2" y1="0" x2=".73" y2="1">
+      <stop stop-color="#5C3BBD" stop-opacity=".02"/><stop offset="1" stop-color="#301679" stop-opacity=".49"/>
+    </linearGradient>
+    <linearGradient id="ray" x1=".1" y1="0" x2=".85" y2="1">
+      <stop stop-color="#EBDFFF" stop-opacity=".48"/><stop offset="1" stop-color="#C89CFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".38" y1="0" x2=".6" y2="1">
+      <stop stop-color="#6051A8"/><stop offset=".15" stop-color="#A397F6"/>
+      <stop offset=".4" stop-color="#B7EBFF"/><stop offset=".71" stop-color="#F2F8FF"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="bend" x1=".57" y1=".02" x2=".47" y2=".88">
+      <stop stop-color="#6C56DB" stop-opacity=".48"/><stop offset=".32" stop-color="#567BEF" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#8DFBFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="glint" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#DDD3FF" stop-opacity=".04"/><stop offset=".5" stop-color="#DDD3FF" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#DDD3FF" stop-opacity=".03"/>
+    </linearGradient>
+    <linearGradient id="silk" x1=".15" y1=".05" x2=".7" y2=".94">
+      <stop stop-color="#F3F5FF"/><stop offset=".48" stop-color="#FFFFFF"/><stop offset="1" stop-color="#ECE2FF"/>
+    </linearGradient>
+    <linearGradient id="air" x1="0" y1=".7" x2="1" y2=".45">
+      <stop stop-color="#7FB2FF"/><stop offset=".29" stop-color="#A8ECFF"/><stop offset="1" stop-color="#F4FFFF"/>
+    </linearGradient>
+  </defs><g id="background">
+  <rect width="1024" height="1024" fill="url(#ocean)"/>
+  <path d="M0 0H1024V46C685 46 289 201 0 507Z" fill="url(#ray)"/>
+  <path d="M0 858C388 858 688 740 1024 301V1024H0Z" fill="url(#depth)"/>
+  <path d="M0 934C575 865 873 631 1024 470V1024H0Z" fill="url(#depth)" opacity=".37"/>
+  <path d="M0 856C388 856 688 738 1024 299V302C688 741 388 859 0 859Z" fill="url(#glint)"/>
+  </g><g id="foreground"><g transform="translate(-22 9)">
+  <path d="M252 753L329 417Q350 333 430 319L806 253L781 335Q763 388 704 400L501 436L484 514L680 480L653 568Q638 620 574 634L443 659Q415 791 270 837Q228 843 252 753Z" fill="#351D7D" opacity=".16"/>
+  <path d="M392 492L663 446Q681 443 675 460L655 525Q639 581 578 592L341 633Z" fill="url(#air)"/>
+  <path d="M327 399Q350 307 431 292L548 274L447 660Q417 763 269 813Q241 823 248 794Z" fill="url(#fold)"/>
+  <path d="M327 399L525 353L449 645L256 751Z" fill="url(#bend)"/>
+  <path d="M327 399C344 314 379 276 458 262L802 201Q820 198 814 217L792 286Q772 347 706 358L466 400C396 413 338 454 303.5 516Z" fill="url(#silk)"/>
+  <path d="M308 495C366 411 428 402 524 387L705 355C750 348 774 327 790 291Q768 348 706 358L466 400C396 413 338 454 303.5 516Z" fill="#FFFFFF" opacity=".85"/>
+  </g>
+</g></svg>

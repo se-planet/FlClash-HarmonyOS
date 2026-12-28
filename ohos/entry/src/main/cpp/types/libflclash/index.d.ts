@@ -1,0 +1,10 @@
+export const invoke: (command: string) => Promise<string>;
+export const reserveSession: (epoch: string) => number;
+export const stageTunnel: (epoch: string, fd: number) => number;
+export const signalStop: (epoch: string) => number;
+export const resourceState: (epoch: string) => number;
+export const ownSocketPeer: (fd: number) => boolean;
+export const releasePage: (token: string) => number;
+export const kernel: (candidate?: boolean) => number;
+export const prepareCandidate: () => Promise<boolean>;
+export const probe: (command: string, candidate: boolean) => Promise<string>;

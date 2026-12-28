@@ -1,0 +1,37 @@
+[package]
+name = "flcore"
+edition.workspace = true
+version = "0.1.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+bundled-geo = []
+config-accessors = []
+s0-probes = ["dep:concord-net"]
+
+[dev-dependencies]
+concord-net.workspace = true
+
+[dependencies]
+concord-net = { workspace = true, optional = true }
+concord-ffi.workspace = true
+concord-api.workspace = true
+concord-rpc.workspace = true
+concord-engine.workspace = true
+concord-common.workspace = true
+concord-platform.workspace = true
+concord-config.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+aes-gcm.workspace = true
+argon2.workspace = true
+base64.workspace = true
+flate2.workspace = true
+rquickjs.workspace = true
+hex.workspace = true
+libc.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread","time","net","sync","io-util","macros"] }

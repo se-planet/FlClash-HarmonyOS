@@ -1,0 +1,34 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "add",
+      "label": "$string:add",
+      "icon": "$media:shortcut_add",
+      "wants": [
+        {
+          "abilityName": "EntryAbility",
+          "moduleName": "entry",
+          "bundleName": "cn.seplanet.flclash",
+          "parameters": {
+            "jump": "add"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "profiles",
+      "label": "$string:profiles",
+      "icon": "$media:shortcut_folder",
+      "wants": [
+        {
+          "abilityName": "EntryAbility",
+          "moduleName": "entry",
+          "bundleName": "cn.seplanet.flclash",
+          "parameters": {
+            "jump": "profiles"
+          }
+        }
+      ]
+    }
+  ]
+}

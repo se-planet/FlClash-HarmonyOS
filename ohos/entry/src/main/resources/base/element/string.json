@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "card_title",
+      "value": "连接状态"
+    },
+    {
+      "name": "card_description",
+      "value": "查看上次确认状态，轻触返回 FlClash"
+    },
+    {
+      "name": "add",
+      "value": "添加配置"
+    },
+    {
+      "name": "profiles",
+      "value": "我的配置"
+    },
+    {
+      "name": "permission_read_pasteboard_reason",
+      "value": "读取剪贴板中的配置导入内容"
+    }
+  ]
+}

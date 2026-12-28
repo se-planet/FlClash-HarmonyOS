@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 228" width="380" height="228">
+  <defs>
+    <linearGradient id="ribbon" x1="0%" y1="100%" x2="96%" y2="0%">
+      <stop offset="0" stop-color="#C7ADFF" stop-opacity="0"/>
+      <stop offset=".46" stop-color="#E3ACFF" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#FFE2C6" stop-opacity=".52"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0%" y1="100%" x2="80%" y2="0%">
+      <stop offset=".06" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset=".76" stop-color="#FFFFFF" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#FFE9D2" stop-opacity=".16"/>
+    </linearGradient>
+  </defs>
+  <path d="M-50 144C112 82 200 278 315 75C347 21 369 -9 426 -19V245H-50Z" fill="url(#ribbon)" stroke="url(#edge)"/>
+  <path d="M-18 147C140 266 176 11 418 48V256H-18Z" fill="url(#ribbon)" stroke="url(#edge)"/>
+  <path d="M-14 220C148 122 215 257 326 132C344 111 384 92 414 96V247H-14Z" fill="url(#ribbon)" stroke="url(#edge)"/>
+  <path d="M119 272C226 69 242 219 412 3" stroke="url(#edge)" fill="none"/>
+</svg>

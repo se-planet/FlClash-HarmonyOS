@@ -1,0 +1,964 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2256,6 +2256,31 @@
+ ]
+
+ [[package]]
++name = "flcore"
++version = "0.1.0"
++dependencies = [
++ "aes-gcm",
++ "argon2",
++ "async-trait",
++ "base64 0.23.1",
++ "concord-api",
++ "concord-common",
++ "concord-config",
++ "concord-engine",
++ "concord-ffi",
++ "concord-net",
++ "concord-platform",
++ "concord-rpc",
++ "flate2",
++ "hex",
++ "libc",
++ "rquickjs",
++ "serde_json",
++ "sha2",
++ "tokio",
++]
++
++[[package]]
+ name = "fluent"
+ version = "0.17.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,6 +1,7 @@
+ [workspace]
+ resolver = "3"
+ members = [
++    "bins/ohos",
+     "crates/common",
+     "crates/config",
+     "crates/rules",
+@@ -191,7 +192,7 @@
+ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+ brotli-decompressor = "6.2"
+ x509-parser = { version = "0.18", default-features = false }
+-rquickjs = { version = "0.14", default-features = false }
++rquickjs = { version = "0.14", features = ["bindgen"], default-features = false }
+ jaq-core = { version = "3.1", default-features = false, features = ["std"] }
+ jaq-std = { version = "3.0", default-features = false, features = ["std", "format", "log", "math", "regex", "time"] }
+ jaq-json = { version = "2.0", default-features = false, features = ["std", "sync"] }
+--- a/crates/api/src/control/lifecycle.rs
++++ b/crates/api/src/control/lifecycle.rs
+@@ -19,7 +19,9 @@
+                 build: self.options.build.clone(),
+             },
+             platform: PlatformInfo {
+-                os: if self.engine.is_android() {
++                os: if cfg!(target_env = "ohos") {
++                    "ohos".to_string()
++                } else if self.engine.is_android() {
+                     "android".to_string()
+                 } else {
+                     std::env::consts::OS.to_string()
+--- a/crates/api/src/control/tun.rs
++++ b/crates/api/src/control/tun.rs
+@@ -67,7 +67,7 @@
+
+     pub(super) async fn tun_stop(&self, _params: Empty) -> Result<Empty, ApiError> {
+         self.require_initialized()?;
+-        if self.engine.is_android() {
++        if self.engine.is_android() || cfg!(target_env = "ohos") {
+             #[cfg(unix)]
+             {
+                 self.fds.clear();
+--- a/crates/engine/src/engine.rs
++++ b/crates/engine/src/engine.rs
+@@ -545,7 +545,7 @@
+             selections.replace_all(request.selected);
+         }
+         let options = self.merge_options(&request.options);
+-        let keep_running = standalone && state.is_some();
++        let keep_running = (standalone || cfg!(target_env = "ohos")) && state.is_some();
+         let previous = state.as_ref();
+         let Candidate {
+             mut built,
+--- a/crates/engine/src/engine/reconcile.rs
++++ b/crates/engine/src/engine/reconcile.rs
+@@ -125,7 +125,7 @@
+                 .chain(applied.inbounds.unbuilt.iter().cloned())
+                 .collect(),
+         );
+-        if !self.shared.android {
++        if !self.shared.android && !cfg!(target_env = "ohos") {
+             self.reconcile_tun(applied).await;
+         }
+     }
+@@ -222,7 +222,7 @@
+         self.set_running(false);
+         self.listeners.stop_all(&self.own).await;
+         self.faults.set_listeners(Vec::new());
+-        if !self.shared.android {
++        if !self.shared.android && !cfg!(target_env = "ohos") {
+             self.tun.lock().await.close().await;
+             self.faults.set_tun(None);
+         }
+--- a/crates/net/src/sockets.rs
++++ b/crates/net/src/sockets.rs
+@@ -172,6 +172,11 @@
+     }
+
+     fn route(&self, socket: &Socket, opts: &SockOpts, dest: IpAddr) -> io::Result<()> {
++        #[cfg(target_env = "ohos")]
++        if !self.platform.protect(raw_socket_of(socket)) {
++            return Err(io::ErrorKind::PermissionDenied.into());
++        }
++        #[cfg(not(target_env = "ohos"))]
+         self.held.guard(&*self.platform, raw_socket_of(socket));
+         if let Some((name, index)) = self.resolve_interface(opts, dest)? {
+             bind_to_interface(socket, &name, index, dest.is_ipv6())?;
+@@ -260,6 +265,19 @@
+
+ #[async_trait]
+ impl SocketFactory for Sockets {
++    fn check_endpoint(
++        &self,
++        role: concord_common::outbound::EndpointRole,
++        original: &concord_common::Address,
++        peer: SocketAddr,
++    ) -> io::Result<()> {
++        if self.platform.permits_endpoint(role, original, peer) {
++            Ok(())
++        } else {
++            Err(io::ErrorKind::PermissionDenied.into())
++        }
++    }
++
+     fn prepare_foreign(
+         &self,
+         socket: RawSocket,
+--- a/crates/tsnet/build.rs
++++ b/crates/tsnet/build.rs
+@@ -30,6 +30,7 @@
+ }
+
+ fn main() {
++    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("ohos") { return; }
+     let cargo = Cargo {
+         target: var("TARGET"),
+         host: var("HOST"),
+--- a/crates/tun/Cargo.toml
++++ b/crates/tun/Cargo.toml
+@@ -48,10 +48,10 @@
+     "Win32_UI_Shell",
+ ] }
+
+-[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
++[target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), any(target_os = "android", target_env = "ohos")))'.dependencies]
+ mio = { workspace = true }
+
+-[target.'cfg(target_os = "linux")'.dependencies]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+ rtnetlink = { workspace = true }
+
+ [dev-dependencies]
+--- a/crates/tun/src/device/mod.rs
++++ b/crates/tun/src/device/mod.rs
+@@ -3,24 +3,24 @@
+
+ use crate::options::TunOptions;
+
+-#[cfg(target_os = "android")]
++#[cfg(any(target_os = "android", target_env = "ohos"))]
+ mod android;
+ #[cfg(target_os = "macos")]
+ mod apple;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub(crate) use self::linux::add_ipv4_addresses;
+ #[cfg(not(any(
+-    target_os = "linux",
+-    target_os = "android",
++    all(target_os = "linux", not(target_env = "ohos")),
++    any(target_os = "android", target_env = "ohos"),
+     target_os = "macos",
+     windows
+ )))]
+ mod other;
+-#[cfg(any(target_os = "linux", target_os = "android"))]
++#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), any(target_os = "android", target_env = "ohos")))]
+ mod queued;
+-#[cfg(any(target_os = "linux", target_os = "android"))]
++#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), any(target_os = "android", target_env = "ohos")))]
+ use self::queued::queued_device;
+ #[cfg(windows)]
+ mod windows;
+@@ -174,7 +174,7 @@
+
+ enum DeviceIo {
+     Tokio(tun_rs::AsyncDevice),
+-    #[cfg(any(target_os = "linux", target_os = "android"))]
++    #[cfg(any(all(target_os = "linux", not(target_env = "ohos")), any(target_os = "android", target_env = "ohos")))]
+     Queued {
+         device: std::sync::Arc<tun_rs::SyncDevice>,
+         reactor: std::sync::Arc<crate::reactor::Reactor>,
+@@ -187,7 +187,7 @@
+     fn poll_recv(&self, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<io::Result<usize>> {
+         match self {
+             Self::Tokio(device) => device.poll_recv(cx, buf),
+-            #[cfg(any(target_os = "linux", target_os = "android"))]
++            #[cfg(any(all(target_os = "linux", not(target_env = "ohos")), any(target_os = "android", target_env = "ohos")))]
+             Self::Queued { device, ready, .. } => loop {
+                 ready!(ready.poll_read_ready(cx))?;
+                 match ready.try_read(|| device.recv(buf)) {
+@@ -201,7 +201,7 @@
+     fn poll_send(&self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+         match self {
+             Self::Tokio(device) => device.poll_send(cx, buf),
+-            #[cfg(any(target_os = "linux", target_os = "android"))]
++            #[cfg(any(all(target_os = "linux", not(target_env = "ohos")), any(target_os = "android", target_env = "ohos")))]
+             Self::Queued { device, ready, .. } => loop {
+                 ready!(ready.poll_write_ready(cx))?;
+                 match ready.try_write(|| device.send(buf)) {
+@@ -218,7 +218,7 @@
+     fn as_raw_fd(&self) -> std::os::fd::RawFd {
+         match self {
+             Self::Tokio(device) => device.as_raw_fd(),
+-            #[cfg(any(target_os = "linux", target_os = "android"))]
++            #[cfg(any(all(target_os = "linux", not(target_env = "ohos")), any(target_os = "android", target_env = "ohos")))]
+             Self::Queued { device, .. } => device.as_raw_fd(),
+         }
+     }
+@@ -228,13 +228,13 @@
+     inner: DeviceIo,
+     name: String,
+     index: Option<u32>,
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     offload: linux::Offload,
+ }
+
+ impl TunDevice {
+     /// Whether [`create`](Self::create) turns on offload where the kernel supports it.
+-    pub const OFFLOADS: bool = cfg!(target_os = "linux");
++    pub const OFFLOADS: bool = cfg!(all(target_os = "linux", not(target_env = "ohos")));
+
+     /// Creates the interface with every address of `options`, except further IPv4 addresses on
+     /// Linux, which take netlink and are added by `TunRunner::start`. The builder takes the
+@@ -243,9 +243,9 @@
+     /// `:112`). On Linux an address already there is skipped (`tun_linux.go:185`, `:194`). A
+     /// failure drops the device, and the interface with the addresses already added
+     /// goes with it.
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+     pub fn create(options: &TunOptions) -> io::Result<Self> {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         match Self::build(options, true) {
+             Ok(device) => return Ok(device),
+             Err(err) => {
+@@ -255,9 +255,9 @@
+         Self::build(options, false)
+     }
+
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+     #[cfg_attr(
+-        not(target_os = "linux"),
++        not(all(target_os = "linux", not(target_env = "ohos"))),
+         allow(unused_variables, reason = "offload is Linux-only")
+     )]
+     fn build(options: &TunOptions, offload: bool) -> io::Result<Self> {
+@@ -269,11 +269,11 @@
+         // does (`tun_windows.go:155-164`).
+         #[cfg(windows)]
+         let mut builder = tun_rs::DeviceBuilder::new().mtu_v4(mtu);
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         let queues = concord_common::task::runtime_workers().unwrap_or_else(|| {
+             std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+         });
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             builder = builder.offload(offload).multi_queue(queues > 1);
+         }
+@@ -312,7 +312,7 @@
+         for prefix in options.inet6_address.iter().skip(1) {
+             if let std::net::IpAddr::V6(addr) = prefix.addr() {
+                 match device.add_address_v6(addr, prefix.len()) {
+-                    #[cfg(target_os = "linux")]
++                    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+                     Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+                     other => other?,
+                 }
+@@ -320,7 +320,7 @@
+         }
+         #[cfg(windows)]
+         self::windows::add_ipv4_addresses(device.if_index()?, &options.inet4_address)?;
+-        #[cfg(not(any(target_os = "linux", windows)))]
++        #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), windows)))]
+         for prefix in options.inet4_address.iter().skip(1) {
+             if let std::net::IpAddr::V4(addr) = prefix.addr() {
+                 device.add_address_v4(addr, prefix.len())?;
+@@ -329,11 +329,11 @@
+         #[cfg(windows)]
+         set_windows_dns(&device, options)?;
+         #[cfg_attr(
+-            not(target_os = "linux"),
++            not(all(target_os = "linux", not(target_env = "ohos"))),
+             allow(unused_mut, reason = "offload is Linux-only")
+         )]
+         let mut tun = Self::wrap(device);
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         if offload {
+             use std::os::fd::AsRawFd;
+
+@@ -343,14 +343,14 @@
+                 tun.offload.segment_limit = crate::vnet::SEGMENT_LIMIT;
+             }
+         }
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             tun.offload.queues = queues;
+         }
+         Ok(tun)
+     }
+
+-    #[cfg(target_os = "android")]
++    #[cfg(any(target_os = "android", target_env = "ohos"))]
+     pub fn create(_options: &TunOptions) -> io::Result<Self> {
+         Err(io::Error::new(
+             io::ErrorKind::Unsupported,
+@@ -382,15 +382,15 @@
+                 tracing::warn!("utun pending-packet limit not set: {err}");
+             }
+         }
+-        #[cfg(not(target_os = "android"))]
++        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+         let (name, index) = (inner.name().unwrap_or_default(), inner.if_index().ok());
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_env = "ohos"))]
+         let (name, index) = (String::new(), None);
+         TunDevice {
+             inner: DeviceIo::Tokio(inner),
+             name,
+             index,
+-            #[cfg(target_os = "linux")]
++            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+             offload: linux::Offload::default(),
+         }
+     }
+@@ -432,7 +432,7 @@
+     pub(crate) _held: Option<Box<dyn Send + Sync>>,
+ }
+
+-#[cfg(all(test, target_os = "linux"))]
++#[cfg(all(test, all(target_os = "linux", not(target_env = "ohos"))))]
+ mod tests {
+     use std::process::Command;
+
+--- a/crates/tun/src/device/queued.rs
++++ b/crates/tun/src/device/queued.rs
+@@ -25,7 +25,7 @@
+             };
+             let budget = ready!(tokio::task::coop::poll_proceed(cx));
+             let result = ready.write_now(|| {
+-                #[cfg(target_os = "linux")]
++                #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+                 if self.offload.vnet {
+                     let header = crate::vnet::header_for(packet, 0);
+                     let parts = [IoSlice::new(&header), IoSlice::new(packet)];
+--- a/crates/tun/src/lib.rs
++++ b/crates/tun/src/lib.rs
+@@ -3,12 +3,12 @@
+ mod device;
+ mod dns;
+ mod options;
+-#[cfg(any(target_os = "linux", target_os = "android"))]
++#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), any(target_os = "android", target_env = "ohos")))]
+ mod reactor;
+ pub mod route;
+ mod runner;
+ mod stack;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod vnet;
+ #[cfg(windows)]
+ mod wintun;
+--- a/crates/tun/src/options.rs
++++ b/crates/tun/src/options.rs
+@@ -207,7 +207,7 @@
+
+     /// A macOS utun is named by its kernel unit, so any other name is left for the kernel to pick,
+     /// as mihomo picks one itself.
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+     pub(crate) fn device_name(&self, os: crate::route::Os) -> Option<&str> {
+         let name = self.device.as_deref().filter(|name| !name.is_empty())?;
+         let named_by_unit = name
+@@ -254,7 +254,7 @@
+     }
+
+     #[test]
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+     fn macos_leaves_a_name_that_is_not_a_utun_unit_to_the_kernel() {
+         use crate::route::Os;
+
+--- a/crates/tun/src/route/linux.rs
++++ b/crates/tun/src/route/linux.rs
+@@ -9,7 +9,7 @@
+
+ const REDIRECT_RULE_PRIORITY: u32 = 1;
+
+-#[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "Linux runtime"))]
++#[cfg_attr(not(all(target_os = "linux", not(target_env = "ohos"))), allow(dead_code, reason = "Linux runtime"))]
+ pub(crate) fn next_rule_priority(priorities: impl IntoIterator<Item = u32>) -> u32 {
+     priorities
+         .into_iter()
+@@ -275,10 +275,10 @@
+     cur.finish(r)
+ }
+
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use netlink::NetlinkBackend;
+
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod netlink {
+     use std::io;
+     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+@@ -1096,7 +1096,7 @@
+         assert_eq!(rules.iter().filter_map(fixed).max(), Some(510));
+     }
+
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     #[test]
+     fn rule_selectors_carry_the_selectors_without_the_priority() {
+         use rtnetlink::packet_route::rule::RuleAttribute;
+--- a/crates/tun/src/route/mod.rs
++++ b/crates/tun/src/route/mod.rs
+@@ -37,7 +37,7 @@
+ pub use ranges::{excluded_uids, subtract};
+ pub use strict::{Cond, FilterSpec, Layer, StrictRoute, Verdict};
+
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use linux::NetlinkBackend;
+
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -238,7 +238,7 @@
+
+ impl Os {
+     pub fn current() -> Os {
+-        if cfg!(target_os = "linux") {
++        if cfg!(all(target_os = "linux", not(target_env = "ohos"))) {
+             Os::Linux
+         } else if cfg!(target_os = "macos") {
+             Os::MacOs
+--- a/crates/tun/src/runner.rs
++++ b/crates/tun/src/runner.rs
+@@ -81,10 +81,10 @@
+     }
+ }
+
+-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
++#[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
+ struct NullBackend;
+
+-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
++#[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
+ #[async_trait]
+ impl RouteBackend for NullBackend {
+     async fn apply(&mut self, _op: Op, _step: &Step) -> io::Result<()> {
+@@ -93,11 +93,11 @@
+ }
+
+ #[cfg_attr(
+-    not(target_os = "linux"),
++    not(all(target_os = "linux", not(target_env = "ohos"))),
+     allow(unused_variables, reason = "only netlink drives a connection")
+ )]
+ fn platform_backend(tasks: &Tasks) -> io::Result<BoxedBackend> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         Ok(Box::new(route::NetlinkBackend::connect(tasks)?))
+     }
+@@ -105,7 +105,7 @@
+     {
+         Ok(Box::new(route::ManagerBackend::default()))
+     }
+-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
++    #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
+     {
+         Ok(Box::new(NullBackend))
+     }
+@@ -171,7 +171,7 @@
+ /// first go on through netlink once it exists.
+ async fn create_device(options: &TunOptions) -> io::Result<TunDevice> {
+     let device = TunDevice::create(options)?;
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         let index = device
+             .index()
+--- a/crates/tun/src/stack/mod.rs
++++ b/crates/tun/src/stack/mod.rs
+@@ -253,7 +253,7 @@
+         assert_eq!(sink.meta(&key(Network::Udp)).inbound.addr, None);
+     }
+
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+     async fn handler_dispatch_retains_the_callers_runtime() {
+         struct Probe(
+--- a/crates/tun/src/testing.rs
++++ b/crates/tun/src/testing.rs
+@@ -392,7 +392,7 @@
+
+ /// A descriptor `DeviceSource::Adopt` takes, and whether anything still holds it. Linux adopts
+ /// only a TUN descriptor, so there it opens an interface, which takes `CAP_NET_ADMIN`.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub fn adoptable() -> io::Result<(OwnedFd, impl Fn() -> bool)> {
+     use std::os::fd::AsFd;
+
+@@ -411,7 +411,7 @@
+ }
+
+ /// A descriptor `DeviceSource::Adopt` takes, and whether anything still holds it.
+-#[cfg(all(unix, not(target_os = "linux")))]
++#[cfg(all(unix, not(all(target_os = "linux", not(target_env = "ohos")))))]
+ pub fn adoptable() -> io::Result<(OwnedFd, impl Fn() -> bool)> {
+     use std::io::Read;
+     use std::os::unix::net::UnixStream;
+diff --git a/vendor/mio/src/sys/unix/selector/epoll.rs b/vendor/mio/src/sys/unix/selector/epoll.rs
+--- a/vendor/mio/src/sys/unix/selector/epoll.rs
++++ b/vendor/mio/src/sys/unix/selector/epoll.rs
+@@ -15,8 +15,8 @@
+ // Concord: a timed wait hands its nanoseconds to `epoll_pwait2` (Linux 5.11), so a timer due in 29.4 ms is not
+ // waited for the 30 ms that `epoll_wait`'s rounded-up milliseconds give. After ENOSYS (older kernel) or EPERM (a
+-// seccomp filter) every wait falls back to `epoll_wait`. Android keeps `epoll_wait`: its app seccomp policy can
+-// kill a process for a syscall bionic does not expose.
+-#[cfg(target_os = "linux")]
++// seccomp filter) every wait falls back to `epoll_wait`. Android and OHOS keep `epoll_wait`: app sandbox policies can
++// kill a process for a syscall the platform does not expose.
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod pwait2 {
+     use std::io;
+     use std::os::fd::{AsRawFd, OwnedFd};
+@@ -108,5 +108,5 @@
+     pub fn select(&self, events: &mut Events, timeout: Option<Duration>) -> io::Result<()> {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         if let Some(result) = timeout.and_then(|timeout| pwait2::select(&self.ep, events, timeout)) {
+             return result;
+         }
+--- a/crates/common/src/outbound.rs
++++ b/crates/common/src/outbound.rs
+@@ -206,10 +206,27 @@
+     pub tunnel_udp_buffers: bool,
+ }
+
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum EndpointRole {
++    Proxy,
++    Resolver,
++    Probe,
++    Relay,
++}
++
+ /// The one way sockets are created, which is what makes `protect`, interface
+ /// binding and fd-pressure checks impossible to skip.
+ #[async_trait]
+ pub trait SocketFactory: Send + Sync {
++    fn check_endpoint(
++        &self,
++        _role: EndpointRole,
++        _original: &Address,
++        _peer: SocketAddr,
++    ) -> io::Result<()> {
++        Ok(())
++    }
++
+     async fn connect_tcp(&self, target: SocketAddr, opts: &SockOpts) -> io::Result<TcpStream>;
+
+     /// `connect_tcp` for a caller that keeps only a `Stream`, where `tfo` may also defer the
+@@ -438,6 +455,7 @@
+ pub struct DialCx<'a> {
+     pub env: &'a DialEnv,
+     pub initiator: Initiator,
++    pub endpoint: Option<EndpointRole>,
+     pub deadline: Option<Instant>,
+     source: Option<SocketAddr>,
+     parent: Option<&'a DialCx<'a>>,
+@@ -458,6 +476,7 @@
+         DialCx {
+             env,
+             initiator,
++            endpoint: (initiator == Initiator::Proxy).then_some(EndpointRole::Proxy),
+             deadline,
+             source: None,
+             parent: None,
+@@ -559,6 +578,7 @@
+         Ok(DialCx {
+             env: self.env,
+             initiator: self.initiator,
++            endpoint: self.endpoint.or(Some(EndpointRole::Proxy)),
+             deadline: self.deadline,
+             source: self.source,
+             parent: Some(self),
+--- a/crates/platform/src/lib.rs
++++ b/crates/platform/src/lib.rs
+@@ -109,6 +109,15 @@
+     /// as while no VPN is established; the caller retries on the next one.
+     fn protect(&self, socket: RawSocket) -> bool;
+
++    fn permits_endpoint(
++        &self,
++        _role: concord_common::outbound::EndpointRole,
++        _original: &concord_common::Address,
++        _peer: SocketAddr,
++    ) -> bool {
++        true
++    }
++
+     async fn find_owner(&self, flow: &FlowKey) -> Option<ProcessInfo>;
+
+     fn default_interface(&self) -> Option<InterfaceInfo>;
+--- a/crates/net/src/dial.rs
++++ b/crates/net/src/dial.rs
+@@ -161,6 +161,7 @@
+     F: Future<Output = io::Result<T>>,
+ {
+     let found = candidates(cx, target, version).await?;
++    check_candidates(cx, target, found.ips())?;
+     dial_resolved(cx, found.into_ips(), target.port(), version, connect).await
+ }
+
+@@ -178,7 +179,18 @@
+     F: Future<Output = io::Result<T>>,
+ {
+     let found = arrange(found, target, version, cx.env.ipv6)?;
++    check_candidates(cx, target, &found)?;
+     dial_resolved(cx, found, target.port(), version, connect).await
++}
++
++fn check_candidates(cx: &DialCx<'_>, target: &Address, found: &LookupIps) -> io::Result<()> {
++    if let Some(role) = cx.endpoint {
++        for &ip in found.v4.iter().chain(&found.v6) {
++            let peer = cx.env.sockets.ip4p(SocketAddr::new(ip, target.port()));
++            cx.env.sockets.check_endpoint(role, target, peer)?;
++        }
++    }
++    Ok(())
+ }
+
+ async fn dial_resolved<T, C, F>(
+--- a/crates/dns/src/dialer.rs
++++ b/crates/dns/src/dialer.rs
+@@ -253,6 +253,20 @@
+         Ok(ips)
+     }
+
++    async fn checked_ips(&self, host: &str, port: u16, cx: Cx) -> io::Result<Vec<IpAddr>> {
++        let ips = self.resolve(host, cx).await?;
++        let original = Address::new(host, port);
++        for &ip in &ips {
++            let peer = SocketAddr::new(ip, port);
++            self.shared.sockets.check_endpoint(
++                concord_common::outbound::EndpointRole::Resolver,
++                &original,
++                peer,
++            )?;
++        }
++        Ok(ips)
++    }
++
+     /// The outbound that carries this upstream, if one does. An upstream reached directly is
+     /// carried by the network the device joined when `peer` is one of its own.
+     fn tunnel(
+@@ -370,7 +384,7 @@
+                 .await
+                 .map(link);
+         }
+-        let ips = self.resolve(host, cx).await?;
++        let ips = self.checked_ips(host, port, cx).await?;
+         let opts = self.opts();
+         let mut last = io::Error::from(io::ErrorKind::NotFound);
+         for ip in ips {
+@@ -410,7 +424,7 @@
+         cx: Cx,
+     ) -> io::Result<(Arc<dyn AsyncUdpSocket>, SocketAddr)> {
+         let dialer = self.dialer();
+-        let ips = self.resolve(host, cx).await?;
++        let ips = self.checked_ips(host, port, cx).await?;
+         let peer = SocketAddr::new(first_ip(&ips)?, port);
+         if let Some((dialer, name)) = self.tunnel(&dialer, Some(peer))? {
+             let session =
+@@ -431,7 +445,7 @@
+         req: &Message,
+     ) -> io::Result<Opened<UdpLink>> {
+         let dialer = self.dialer();
+-        let ips = self.resolve(host, cx).await?;
++        let ips = self.checked_ips(host, port, cx).await?;
+         let peer = SocketAddr::new(first_ip(&ips)?, port);
+         if let Some((dialer, name)) = self.tunnel(&dialer, Some(peer))? {
+             let dest = Address::Socket(peer);
+--- a/crates/proxy/src/node.rs
++++ b/crates/proxy/src/node.rs
+@@ -135,7 +135,10 @@
+             inner.admits(via)?;
+             return cx.env.nodes.dial_via(via, &inner, server).await;
+         }
+-        let proxy_cx = DialCx::new(cx.env, Initiator::Proxy, cx.deadline);
++        let mut proxy_cx = DialCx::new(cx.env, Initiator::Proxy, cx.deadline);
++        if cx.endpoint.is_some() {
++            proxy_cx.endpoint = cx.endpoint;
++        }
+         let stream = dial_stream(&proxy_cx, server, self.version, &self.sock_opts(cx.env)).await?;
+         cx.mark(ConnStep::Connected);
+         Ok(stream)
+@@ -162,7 +165,12 @@
+             SocketAddr::new(ip, *port)
+         }
+     };
+-    Ok(cx.env.sockets.ip4p(resolved))
++    let peer = cx.env.sockets.ip4p(resolved);
++    let role = cx
++        .endpoint
++        .unwrap_or(concord_common::outbound::EndpointRole::Proxy);
++    cx.env.sockets.check_endpoint(role, server, peer)?;
++    Ok(peer)
+ }
+
+ pub(crate) fn info(
+--- a/crates/proxy/src/socks5.rs
++++ b/crates/proxy/src/socks5.rs
+@@ -124,6 +124,11 @@
+         if relay.ip().is_unspecified() {
+             relay.set_ip(self.server_ip(cx, control.peer_addr()).await?);
+         }
++        cx.env.sockets.check_endpoint(
++            concord_common::outbound::EndpointRole::Relay,
++            &self.link.server,
++            relay,
++        )?;
+         let closed = Arc::new(AtomicBool::new(false));
+         let flag = closed.clone();
+         let task = self.link.tasks().spawn(async move {
+--- a/crates/proxy/src/direct.rs
++++ b/crates/proxy/src/direct.rs
+@@ -55,9 +55,10 @@
+         if let (Some(guard), Some((src, arrived_at))) = (&self.loopback, cx.inbound) {
+             guard.check_flow(src, arrived_at)?;
+         }
+-        let direct = DialCx::new(cx.env, Initiator::Direct, cx.deadline)
++        let mut direct = DialCx::new(cx.env, Initiator::Direct, cx.deadline)
+             .with_trace(cx.trace())
+             .with_found(cx.found());
++        direct.endpoint = cx.endpoint;
+         let stream = dial_tcp(&direct, dst, self.info.ip_version, &self.opts(cx)).await?;
+         if let Ok(peer) = stream.peer_addr() {
+             cx.reach(peer.ip());
+--- a/crates/group/src/urltest.rs
++++ b/crates/group/src/urltest.rs
+@@ -168,7 +168,8 @@
+             Resolved::Unknown => return Err("proxy not found".into()),
+         };
+         let env = self.env();
+-        let cx = DialCx::new(&env, Initiator::Other, Some(deadline));
++        let mut cx = DialCx::new(&env, Initiator::Other, Some(deadline));
++        cx.endpoint = Some(concord_common::outbound::EndpointRole::Probe);
+         let kind = leaf.info().kind;
+         let io = match leaf.connect(&cx, &dst).await {
+             Ok(io) => self.watch_first_write(&chain, kind, io),
+--- a/crates/group/src/urltest.rs
++++ b/crates/group/src/urltest.rs
+@@ -98,8 +98,8 @@
+             }
+         }
+         let epochs = outbounds.smart_epochs();
+-        let outcome = outbounds
+-            .url_test_node(
++        let (outcome, failure) = outbounds
++            .diagnose_node(
+                 &node,
+                 &self.url,
+                 &self.expected,
+@@ -110,7 +110,7 @@
+         let answer = answered(&node, &self.url, outcome);
+         outbounds.feed_smart(&self.url, &[(&node, answer)], &epochs);
+         outbounds.shared.request_refresh();
+-        result.value = outcome.value();
++        result.value = failure.unwrap_or_else(|| outcome.value());
+         result
+     }
+ }
+@@ -124,6 +124,20 @@
+         timeout: Duration,
+         history: History,
+     ) -> Outcome {
++        self.diagnose_node(node, url, expected, timeout, history).await.0
++    }
++
++    // Keep scheduled health and events unchanged. Only the synchronous
++    // delay reply carries an internal category, never the error or peer.
++    async fn diagnose_node(
++        &self,
++        node: &Node,
++        url: &TestUrl,
++        expected: &StatusRanges,
++        timeout: Duration,
++        history: History,
++    ) -> (Outcome, Option<i32>) {
++        let mut failure = None;
+         let deadline = Instant::now() + timeout;
+         let probe = self.probe(node, url, expected, deadline);
+         let (record, outcome) = match tokio::time::timeout_at(deadline, probe).await {
+@@ -131,7 +145,23 @@
+                 ProbeResult::Completed { delay, matched },
+                 Outcome::Millis(delay),
+             ),
+-            Ok(Err(_)) if Instant::now() < deadline => (ProbeResult::Failed, Outcome::Failed),
++            Ok(Err(error)) if Instant::now() < deadline => {
++                let msg = error.to_ascii_lowercase();
++                failure = if msg.contains("certnotvalidforname") || msg.contains("not valid for name") {
++                    Some(if msg.starts_with("probe-target:") { -21 } else { -11 })
++                } else if msg.contains("invalid peer certificate") || msg.contains("certificate verify failed") {
++                    Some(if msg.starts_with("probe-target:") { -22 } else { -12 })
++                } else if msg.contains("permission denied") {
++                    Some(-14)
++                } else if msg.contains("dns") || msg.contains("failed to resolve") {
++                    Some(-13)
++                } else if msg.contains("tls handshake") {
++                    Some(if msg.starts_with("probe-target:") { -25 } else { -15 })
++                } else {
++                    None
++                };
++                (ProbeResult::Failed, Outcome::Failed)
++            }
+             Ok(Err(_)) | Err(_) => (ProbeResult::Failed, Outcome::TimedOut),
+         };
+         node.health().record(history, url, record);
+@@ -142,7 +172,7 @@
+                 value: outcome.value(),
+             })
+         });
+-        outcome
++        (outcome, failure)
+     }
+
+     async fn probe(
+@@ -184,7 +214,7 @@
+         let mut connection = http::connect(io, &target, &settings, &self.shared.tasks)
+             .await
+-            .map_err(|err| err.to_string())?;
++            .map_err(|err| format!("probe-target:{err}"))?;
+         let first = connection
+             .send(
+                 Method::HEAD,
+                 &head_headers(),
+--- a/crates/engine/src/probe/services.rs
++++ b/crates/engine/src/probe/services.rs
+@@ -1,6 +1,6 @@
+ use std::net::IpAddr;
+ use std::panic::AssertUnwindSafe;
+-use std::sync::Arc;
++use std::sync::{Arc, LazyLock};
+ use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+ use async_trait::async_trait;
+@@ -12,6 +12,11 @@
+ use super::fetch::{ProbeRequest, ProbeResult, Until, acquire};
+ use super::rules::{self, Patterns};
+ use super::{BROWSER_USER_AGENT, DEFAULT_PROBE_TIMEOUT, Prober, timeout_from_millis};
++
++// These expressions contain only built-in service patterns. Keep the
++// compiled automata independent of per-session state and initialize them
++// on the first service check.
++static SERVICE_PATTERNS: LazyLock<Patterns> = LazyLock::new(Patterns::new);
+
+ /// A sweep runs a few checks at a time so it cannot take every probe slot. It
+ /// therefore runs in waves, and a rule like Disney+ spends several requests in
+@@ -154,7 +159,6 @@
+ pub struct Registry {
+     checkers: Vec<Checker>,
+     pub(super) slots: Arc<tokio::sync::Semaphore>,
+-    patterns: Patterns,
+ }
+
+ impl Registry {
+@@ -162,7 +166,6 @@
+         Self {
+             checkers,
+             slots: Arc::new(tokio::sync::Semaphore::new(CHECK_CONCURRENCY)),
+-            patterns: Patterns::new(),
+         }
+     }
+
+@@ -267,7 +270,7 @@
+                 ctx,
+                 proxy,
+                 timeout,
+-                patterns: &self.services.patterns,
++                patterns: &SERVICE_PATTERNS,
+             };
+             item = run_with_retry(&env, checker, timeout).await;
+         }
+--- a/crates/tunnel/src/usage.rs
++++ b/crates/tunnel/src/usage.rs
+@@ -192,7 +192,10 @@
+     };
+     UsageKey {
+         slot,
++        #[cfg(not(target_env = "ohos"))]
+         app: meta.process.clone(),
++        #[cfg(target_env = "ohos")]
++        app: meta.uid.map_or_else(|| format!("flow:{}", record.seq), |uid| format!("uid:{uid}")),
+         host,
+         node: record
+             .chains
+--- a/crates/common/src/conn.rs
++++ b/crates/common/src/conn.rs
+@@ -45,2 +45,3 @@
+     pub meta: ConnMeta,
++    pub tun_peer: Option<SocketAddr>,
+     /// Exit first, as on the wire.
+@@ -194,2 +195,3 @@
+             meta,
++            tun_peer: None,
+             chains,
+--- a/crates/tunnel/src/tcp.rs
++++ b/crates/tunnel/src/tcp.rs
+@@ -444,2 +444,5 @@
+     );
++    if matches!(flow.meta.inbound.kind, concord_common::InboundKind::Tun) {
++        record.tun_peer = flow.meta.arrived_at();
++    }
+     record.rule_index = decision.rule.as_ref().and_then(|rule| rule.index);
+--- a/crates/engine/src/engine.rs
++++ b/crates/engine/src/engine.rs
+@@ -213,4 +213,8 @@
+ /// Past this, shutdown reports the tasks still running and returns rather than hang on one.
+-pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
++pub(crate) const SHUTDOWN_GRACE: Duration = if cfg!(target_env = "ohos") {
++    Duration::from_millis(350)
++} else {
++    Duration::from_secs(5)
++};
+
+ impl Engine {

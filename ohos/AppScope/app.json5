@@ -1,0 +1,11 @@
+{
+  "app": {
+    "bundleName": "cn.seplanet.flclash",
+    "vendor": "seplanet",
+    "configuration": "$profile:configuration",
+    "versionCode": 15,
+    "versionName": "0.9.6.8",
+    "icon": "$media:flclash",
+    "label": "$string:app_name"
+  }
+}

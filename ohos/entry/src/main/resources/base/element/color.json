@@ -1,0 +1,108 @@
+{
+  "color": [
+    {
+      "name": "dock_glass",
+      "value": "#6AFFFFFF"
+    },
+    {
+      "name": "dock_selected",
+      "value": "#6342BE"
+    },
+    {
+      "name": "dock_text",
+      "value": "#65687A"
+    },
+    {
+      "name": "dock_pill",
+      "value": "#EFEAFC"
+    },
+    {
+      "name": "surface",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "card",
+      "value": "#F6F7F9"
+    },
+    {
+      "name": "ink",
+      "value": "#221E31"
+    },
+    {
+      "name": "muted",
+      "value": "#676278"
+    },
+    {
+      "name": "accent",
+      "value": "#6649CD"
+    },
+    {
+      "name": "tint",
+      "value": "#EBE7FD"
+    },
+    {
+      "name": "good",
+      "value": "#096D58"
+    },
+    {
+      "name": "dialog_action",
+      "value": "#005CEF"
+    },
+    {
+      "name": "dialog_destructive",
+      "value": "#C63222"
+    },
+    {
+      "name": "danger",
+      "value": "#B12645"
+    },
+    {
+      "name": "danger_bg",
+      "value": "#FFE7EA"
+    },
+    {
+      "name": "hair",
+      "value": "#E8E9EE"
+    },
+    {
+      "name": "start_window_background",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "primary",
+      "value": "#714BC4"
+    },
+    {
+      "name": "favorite",
+      "value": "#AC5315"
+    },
+    {
+      "name": "hero_start",
+      "value": "#513999"
+    },
+    {
+      "name": "hero_mid",
+      "value": "#864496"
+    },
+    {
+      "name": "hero_end",
+      "value": "#BC4F76"
+    },
+    {
+      "name": "hero_edge",
+      "value": "#F78D78"
+    },
+    {
+      "name": "fast",
+      "value": "#087856"
+    },
+    {
+      "name": "moderate",
+      "value": "#775008"
+    },
+    {
+      "name": "slow",
+      "value": "#D33C34"
+    }
+  ]
+}
